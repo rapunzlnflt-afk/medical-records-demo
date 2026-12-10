@@ -366,7 +366,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar>
-      <SidebarHeader className={`p-2 border-b border-sidebar-border ${isMobile ? "pt-[calc(var(--demo-banner-h,0px)+0.5rem)]" : ""}`}>
+      <SidebarHeader className="p-2 border-b border-sidebar-border">
         <PatientSwitcher />
       </SidebarHeader>
       <SidebarContent className="gap-0">
