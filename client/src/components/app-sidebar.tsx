@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import {
   LayoutDashboard, CalendarDays, Pill, Stethoscope, FileText,
-  HeartPulse, Phone, Building2, IdCard, Sun, Moon, Download, Upload,
+  HeartPulse, Wallet, Phone, Building2, IdCard, Sun, Moon, Download, Upload,
   Plus, X, Check, ChevronDown, Pencil, Trash2, NotebookPen, History, ClipboardList,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -38,6 +38,7 @@ const navItems = [
   { title: "Physicians", url: "/physicians", icon: Stethoscope },
   { title: "Medical Records", url: "/records", icon: FileText },
   { title: "Vitals", url: "/vitals", icon: HeartPulse },
+  { title: "Medical Spending", url: "/spending", icon: Wallet },
   { title: "Pharmacies", url: "/pharmacies", icon: Building2 },
   { title: "Emergency Contacts", url: "/emergency", icon: Phone },
 ];

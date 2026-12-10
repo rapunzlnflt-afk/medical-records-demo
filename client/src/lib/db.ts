@@ -4,7 +4,7 @@ import Dexie, { type Table } from "dexie";
 import { addDays, format } from "date-fns";
 import type {
   Patient, Physician, Appointment, Medication, MedicationLog,
-  MedicalRecord, Vital, EmergencyContact, Pharmacy, Note, NoteUpdate, CareEntry,
+  MedicalRecord, Vital, EmergencyContact, Pharmacy, Note, NoteUpdate, CareEntry, MedicalExpense, SpendingPlan,
 } from "@shared/schema";
 import { buildDemoCareEntries } from "./demo-care";
 import {
@@ -25,6 +25,8 @@ class MedicalRecordsDB extends Dexie {
   notes!: Table<Note, number>;
   noteUpdates!: Table<NoteUpdate, number>;
   careEntries!: Table<CareEntry, number>;
+  medicalExpenses!: Table<MedicalExpense, number>;
+  spendingPlans!: Table<SpendingPlan, number>;
 
   constructor() {
     // Demo uses its own database name. The paid app (same origin, cleartrackapps.com)
@@ -72,6 +74,24 @@ class MedicalRecordsDB extends Dexie {
       notes: "++id, patientId, date, flaggedForDoctor",
       noteUpdates: "++id, noteId, date",
       careEntries: "++id, patientId, at, [patientId+at], sourceId",
+    });
+
+    // Medical Spending: adds only the expense and yearly plan tables, matching the full app.
+    this.version(4).stores({
+      patients: "++id",
+      physicians: "++id, patientId",
+      appointments: "++id, patientId",
+      medications: "++id, patientId",
+      medicationLogs: "++id, medicationId",
+      medicalRecords: "++id, patientId",
+      vitals: "++id, patientId",
+      emergencyContacts: "++id, patientId",
+      pharmacies: "++id, patientId",
+      notes: "++id, patientId, date, flaggedForDoctor",
+      noteUpdates: "++id, noteId, date",
+      careEntries: "++id, patientId, at, [patientId+at], sourceId",
+      medicalExpenses: "++id, patientId, date",
+      spendingPlans: "++id, &year",
     });
   }
 }
@@ -199,6 +219,35 @@ export async function ensureDemoData(): Promise<void> {
     careConditionsShared: true,
   });
   await db.careEntries.bulkAdd(buildDemoCareEntries(roseId));
+
+  // Medical Spending sample: fictional 2026 costs for Jamie (HSA plan) and Rose.
+  const exp = (
+    pid: number, date: string, description: string, category: string, amount: number,
+    paidFrom: string, toward: boolean, extra: Partial<MedicalExpense> = {},
+  ): Omit<MedicalExpense, "id"> => ({
+    patientId: pid, date, description, category, amount, paidFrom,
+    towardDeductible: toward, towardOopMax: toward,
+    reimburseFrom: null, reimburseStatus: "none", receipt: null, notes: null,
+    createdAt: `${date}T12:00:00`, ...extra,
+  });
+  await db.medicalExpenses.bulkAdd([
+    exp(patientId, "2026-02-10", "Urgent care, asthma flare", "urgent", 185, "hsa", true, { billed: 310, insurancePaid: 125 }),
+    exp(patientId, "2026-02-10", "Albuterol rescue inhaler", "prescription", 45, "hsa", true),
+    exp(patientId, "2026-04-22", "Dr. Ramirez follow-up visit", "doctor", 140, "pocket", true, { billed: 220, insurancePaid: 80, reimburseFrom: "hsa", reimburseStatus: "to-submit" }),
+    exp(patientId, "2026-06-03", "Dental cleaning and filling", "dental", 135, "hsa", false),
+    exp(patientId, "2026-08-19", "Eye exam and glasses", "vision", 210, "pocket", false, { reimburseFrom: "hsa", reimburseStatus: "submitted" }),
+    exp(patientId, "2026-10-07", "Lung function test", "lab", 320, "hsa", true, { billed: 540, insurancePaid: 220 }),
+    exp(patientId, "2026-11-12", "Allergy medicine", "otc", 28.5, "pocket", false),
+    exp(roseId, "2026-09-15", "Cardiology checkup copay", "specialist", 40, "pocket", false),
+    exp(roseId, "2026-11-03", "Heart medication refill", "prescription", 62, "pocket", false),
+  ]);
+  await db.spendingPlans.add({
+    year: 2026,
+    hsaCoverage: "family", hsaCatchUp: false, hsaContributed: 5200, hsaStartBalance: 1800,
+    fsaElection: null, fsaCarryover: null, fsaDeadline: null, hraAmount: null,
+    familyDeductible: null, familyOopMax: null,
+    people: { [String(patientId)]: { deductible: 1500, oopMax: 4000 } },
+  });
 }
 
 // ==================== CRUD helpers ====================
@@ -236,6 +285,7 @@ export async function deletePatient(id: number): Promise<void> {
   await db.notes.where("patientId").equals(id).delete();
   await db.physicians.where("patientId").equals(id).delete();
   await db.careEntries.where("patientId").equals(id).delete();
+  await db.medicalExpenses.where("patientId").equals(id).delete();
   await db.patients.delete(id);
 }
 
@@ -470,6 +520,50 @@ export async function getCarePatientIds(): Promise<number[]> {
   return Array.from(new Set(all.map((e) => e.patientId)));
 }
 
+// --- Medical Spending ---
+/** Every expense dated in `year`, all people, newest first. */
+export async function getExpensesForYear(year: number): Promise<MedicalExpense[]> {
+  const list = await db.medicalExpenses
+    .where("date")
+    .between(`${year}-01-01`, `${year}-12-31\uffff`, true, true)
+    .toArray();
+  return list.sort((a, b) => b.date.localeCompare(a.date) || (b.id ?? 0) - (a.id ?? 0));
+}
+/** Years that have at least one expense, newest first. */
+export async function getExpenseYears(): Promise<number[]> {
+  const keys = (await db.medicalExpenses.orderBy("date").uniqueKeys()) as string[];
+  const years = new Set<number>();
+  for (const k of keys) {
+    const y = Number(String(k).slice(0, 4));
+    if (y) years.add(y);
+  }
+  return Array.from(years).sort((a, b) => b - a);
+}
+export async function createExpense(data: Omit<MedicalExpense, "id">): Promise<MedicalExpense> {
+  const id = await db.medicalExpenses.add(data as MedicalExpense);
+  return { ...data, id } as MedicalExpense;
+}
+export async function updateExpense(id: number, data: Partial<MedicalExpense>): Promise<MedicalExpense> {
+  await db.medicalExpenses.update(id, data);
+  return (await db.medicalExpenses.get(id))!;
+}
+export async function deleteExpense(id: number): Promise<void> {
+  await db.medicalExpenses.delete(id);
+}
+export async function getSpendingPlan(year: number): Promise<SpendingPlan | null> {
+  return (await db.spendingPlans.where("year").equals(year).first()) ?? null;
+}
+export async function saveSpendingPlan(plan: SpendingPlan): Promise<SpendingPlan> {
+  const existing = await db.spendingPlans.where("year").equals(plan.year).first();
+  const { id, ...rest } = plan;
+  if (existing?.id) {
+    await db.spendingPlans.update(existing.id, rest);
+    return (await db.spendingPlans.get(existing.id))!;
+  }
+  const newId = await db.spendingPlans.add(rest as SpendingPlan);
+  return { ...rest, id: newId } as SpendingPlan;
+}
+
 // ==================== Backup ====================
 export async function exportAllData() {
   return {
@@ -487,6 +581,8 @@ export async function exportAllData() {
     notes: await db.notes.toArray(),
     noteUpdates: await db.noteUpdates.toArray(),
     careEntries: await db.careEntries.toArray(),
+    medicalExpenses: await db.medicalExpenses.toArray(),
+    spendingPlans: await db.spendingPlans.toArray(),
   };
 }
 
