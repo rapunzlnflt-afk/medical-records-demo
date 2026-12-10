@@ -248,7 +248,7 @@ export default function Dashboard() {
                 <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">Full version</Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-1 font-body leading-relaxed">
-                Get push notifications on your phone before appointments and when refills are due. Available in the full app once you add it to your Home Screen — no account or sign-in required.
+                Get push notifications on your phone before appointments and when refills are due, as long as the ringer isn't silenced. Available in the full app once you add it to your Home Screen — no account or sign-in required.
               </p>
               <button
                 type="button"
