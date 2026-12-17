@@ -15,7 +15,8 @@ import { HeartPulse, Plus, Trash2, Activity, Thermometer, Droplets, Wind } from 
 import type { Vital } from "@shared/schema";
 import { format, parseISO } from "date-fns";
 import { HistoryActions, HistoryPrintHeading } from "@/components/history-actions";
-import { formatHistoryDate, localDateKey, localTodayKey, type HistoryCopyDocument } from "@/lib/history-actions";
+import { localTodayKey } from "@/lib/history-actions";
+import { VitalsHistoryFilter, applyVitalsFilter, buildVitalsHistoryDocument, selectedReadings, useVitalsFilter } from "@/components/vitals-history-filter";
 
 function VitalForm({ onSubmit, onCancel }: {
   onSubmit: (data: any) => void;
@@ -84,36 +85,6 @@ function VitalForm({ onSubmit, onCancel }: {
   );
 }
 
-function vitalHistoryLine(v: Vital): string {
-  const parts: string[] = [];
-  if (v.weight) parts.push(`Weight: ${v.weight} lbs`);
-  if (v.bloodPressureSystolic && v.bloodPressureDiastolic) parts.push(`BP: ${v.bloodPressureSystolic}/${v.bloodPressureDiastolic} mmHg`);
-  if (v.heartRate) parts.push(`HR: ${v.heartRate} bpm`);
-  if (v.temperature) parts.push(`Temp: ${v.temperature}°F`);
-  if (v.bloodSugar) parts.push(`Sugar: ${v.bloodSugar} mg/dL`);
-  if (v.oxygenSaturation) parts.push(`O2: ${v.oxygenSaturation}%`);
-  const reading = parts.length ? parts.join(" · ") : "No readings entered";
-  return v.notes ? `${reading}\nNotes: ${v.notes}` : reading;
-}
-
-function buildVitalsHistoryDocument(vitals: Vital[], profileName: string): HistoryCopyDocument {
-  const groups = vitals.reduce<Array<{ dateKey: string; entries: Vital[] }>>((all, v) => {
-    const dateKey = localDateKey(v.date);
-    const current = all[all.length - 1];
-    if (current?.dateKey === dateKey) current.entries.push(v);
-    else all.push({ dateKey, entries: [v] });
-    return all;
-  }, []);
-  return {
-    title: "Vitals history",
-    profileName,
-    filterLabel: "All vitals",
-    blocks: groups.map((group) => ({
-      date: formatHistoryDate(group.dateKey),
-      lines: group.entries.map(vitalHistoryLine),
-    })),
-  };
-}
 
 export default function Vitals() {
   const { activePatient, activePatientId } = usePatient();
@@ -136,7 +107,10 @@ export default function Vitals() {
   });
 
   const latest = vitals[0];
-  const historyDocument = buildVitalsHistoryDocument(vitals, activePatient?.name || "Patient profile");
+  const [historyFilter, setHistoryFilter] = useVitalsFilter();
+  const filteredVitals = applyVitalsFilter(vitals, historyFilter);
+  const shownReadings = selectedReadings(historyFilter);
+  const historyDocument = buildVitalsHistoryDocument(filteredVitals, historyFilter, activePatient?.name || "Patient profile");
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-6xl">
@@ -207,7 +181,12 @@ export default function Vitals() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="font-heading text-base font-semibold">History</CardTitle>
-          {vitals.length > 0 && <div className="pt-2 space-y-2"><HistoryActions document={historyDocument} /></div>}
+          {vitals.length > 0 && (
+            <div className="pt-2 space-y-3 min-w-0">
+              <VitalsHistoryFilter state={historyFilter} onChange={setHistoryFilter} />
+              {filteredVitals.length > 0 && <HistoryActions document={historyDocument} />}
+            </div>
+          )}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -217,31 +196,25 @@ export default function Vitals() {
               <HeartPulse className="w-10 h-10 mx-auto text-muted-foreground/40 mb-3" />
               <p className="text-sm text-muted-foreground">No vitals logged yet</p>
             </div>
+          ) : filteredVitals.length === 0 ? (
+            <div className="py-10 text-center" data-testid="vitals-filter-empty">
+              <p className="text-base text-muted-foreground">No vitals match these dates and readings.</p>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs font-heading">Date</TableHead>
-                    <TableHead className="text-xs font-heading">Weight</TableHead>
-                    <TableHead className="text-xs font-heading">BP</TableHead>
-                    <TableHead className="text-xs font-heading">HR</TableHead>
-                    <TableHead className="text-xs font-heading">Temp</TableHead>
-                    <TableHead className="text-xs font-heading">Sugar</TableHead>
-                    <TableHead className="text-xs font-heading">O2</TableHead>
+                    {shownReadings.map((r) => <TableHead key={r.key} className="text-xs font-heading">{r.header}</TableHead>)}
                     <TableHead className="text-xs font-heading w-8"></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {vitals.map((v) => (
+                  {filteredVitals.map((v) => (
                     <TableRow key={v.id} data-testid={`vital-${v.id}`}>
                       <TableCell className="text-xs font-medium">{format(parseISO(v.date), "MMM d, yy")}</TableCell>
-                      <TableCell className="text-xs">{v.weight || "—"}</TableCell>
-                      <TableCell className="text-xs">{v.bloodPressureSystolic && v.bloodPressureDiastolic ? `${v.bloodPressureSystolic}/${v.bloodPressureDiastolic}` : "—"}</TableCell>
-                      <TableCell className="text-xs">{v.heartRate || "—"}</TableCell>
-                      <TableCell className="text-xs">{v.temperature ? `${v.temperature}°` : "—"}</TableCell>
-                      <TableCell className="text-xs">{v.bloodSugar || "—"}</TableCell>
-                      <TableCell className="text-xs">{v.oxygenSaturation ? `${v.oxygenSaturation}%` : "—"}</TableCell>
+                      {shownReadings.map((r) => <TableCell key={r.key} className="text-xs">{r.cell(v)}</TableCell>)}
                       <TableCell>
                         <Button size="icon" variant="ghost" onClick={() => deleteMut.mutate(v.id!)}>
                           <Trash2 className="w-3 h-3 text-destructive" />
