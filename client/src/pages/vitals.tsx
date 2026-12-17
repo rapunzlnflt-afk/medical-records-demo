@@ -16,7 +16,7 @@ import type { Vital } from "@shared/schema";
 import { format, parseISO } from "date-fns";
 import { HistoryActions, HistoryPrintHeading } from "@/components/history-actions";
 import { localTodayKey } from "@/lib/history-actions";
-import { VitalsHistoryFilter, applyVitalsFilter, buildVitalsHistoryDocument, selectedReadings, useVitalsFilter } from "@/components/vitals-history-filter";
+import { formatVitalTime, VitalsHistoryFilter, applyVitalsFilter, buildVitalsHistoryDocument, selectedReadings, useVitalsFilter } from "@/components/vitals-history-filter";
 
 function VitalForm({ onSubmit, onCancel }: {
   onSubmit: (data: any) => void;
@@ -32,14 +32,22 @@ function VitalForm({ onSubmit, onCancel }: {
     bloodSugar: "",
     oxygenSaturation: "",
     notes: "",
+    time: format(new Date(), "HH:mm"),
   });
 
   return (
     <div className="space-y-4">
-      <div>
-        <Label className="text-xs font-body">Date</Label>
-        <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} data-testid="input-vital-date" />
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label className="text-xs font-body">Date</Label>
+          <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} data-testid="input-vital-date" />
+        </div>
+        <div>
+          <Label className="text-xs font-body">Time</Label>
+          <Input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} data-testid="input-vital-time" />
+        </div>
       </div>
+      <p className="text-xs text-muted-foreground -mt-2">Set to now. Change them if you're logging an earlier reading.</p>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label className="text-xs font-body">Weight (lbs)</Label>
@@ -98,7 +106,7 @@ export default function Vitals() {
   });
 
   const createMut = useMutation({
-    mutationFn: (data: any) => createVital({ ...data, patientId: pid }),
+    mutationFn: (data: any) => createVital({ ...data, time: data.time || null, patientId: pid }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["vitals", pid] }); setOpen(false); toast({ title: "Vitals logged" }); },
   });
   const deleteMut = useMutation({
@@ -213,7 +221,7 @@ export default function Vitals() {
                 <TableBody>
                   {filteredVitals.map((v) => (
                     <TableRow key={v.id} data-testid={`vital-${v.id}`}>
-                      <TableCell className="text-xs font-medium">{format(parseISO(v.date), "MMM d, yy")}</TableCell>
+                      <TableCell className="text-xs font-medium">{format(parseISO(v.date), "MMM d, yy")}{v.time && <span className="block font-normal text-muted-foreground whitespace-nowrap">{formatVitalTime(v.time)}</span>}</TableCell>
                       {shownReadings.map((r) => <TableCell key={r.key} className="text-xs">{r.cell(v)}</TableCell>)}
                       <TableCell>
                         <Button size="icon" variant="ghost" onClick={() => deleteMut.mutate(v.id!)}>
