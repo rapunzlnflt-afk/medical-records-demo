@@ -14,7 +14,8 @@ import { useToast } from "@/hooks/use-toast";
 import { HeartPulse, Plus, Trash2, Activity, Thermometer, Droplets, Wind } from "lucide-react";
 import type { Vital } from "@shared/schema";
 import { format, parseISO } from "date-fns";
-import { localTodayKey } from "@/lib/history-actions";
+import { HistoryActions, HistoryPrintHeading } from "@/components/history-actions";
+import { formatHistoryDate, localDateKey, localTodayKey, type HistoryCopyDocument } from "@/lib/history-actions";
 
 function VitalForm({ onSubmit, onCancel }: {
   onSubmit: (data: any) => void;
@@ -83,8 +84,39 @@ function VitalForm({ onSubmit, onCancel }: {
   );
 }
 
+function vitalHistoryLine(v: Vital): string {
+  const parts: string[] = [];
+  if (v.weight) parts.push(`Weight: ${v.weight} lbs`);
+  if (v.bloodPressureSystolic && v.bloodPressureDiastolic) parts.push(`BP: ${v.bloodPressureSystolic}/${v.bloodPressureDiastolic} mmHg`);
+  if (v.heartRate) parts.push(`HR: ${v.heartRate} bpm`);
+  if (v.temperature) parts.push(`Temp: ${v.temperature}°F`);
+  if (v.bloodSugar) parts.push(`Sugar: ${v.bloodSugar} mg/dL`);
+  if (v.oxygenSaturation) parts.push(`O2: ${v.oxygenSaturation}%`);
+  const reading = parts.length ? parts.join(" · ") : "No readings entered";
+  return v.notes ? `${reading}\nNotes: ${v.notes}` : reading;
+}
+
+function buildVitalsHistoryDocument(vitals: Vital[], profileName: string): HistoryCopyDocument {
+  const groups = vitals.reduce<Array<{ dateKey: string; entries: Vital[] }>>((all, v) => {
+    const dateKey = localDateKey(v.date);
+    const current = all[all.length - 1];
+    if (current?.dateKey === dateKey) current.entries.push(v);
+    else all.push({ dateKey, entries: [v] });
+    return all;
+  }, []);
+  return {
+    title: "Vitals history",
+    profileName,
+    filterLabel: "All vitals",
+    blocks: groups.map((group) => ({
+      date: formatHistoryDate(group.dateKey),
+      lines: group.entries.map(vitalHistoryLine),
+    })),
+  };
+}
+
 export default function Vitals() {
-  const { activePatientId } = usePatient();
+  const { activePatient, activePatientId } = usePatient();
   const pid = activePatientId;
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
@@ -104,10 +136,12 @@ export default function Vitals() {
   });
 
   const latest = vitals[0];
+  const historyDocument = buildVitalsHistoryDocument(vitals, activePatient?.name || "Patient profile");
 
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-6xl">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      <HistoryPrintHeading document={historyDocument} />
+      <div className="no-print flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="font-heading text-xl font-bold">Vitals</h1>
           <p className="text-sm text-muted-foreground font-body mt-1">Track your health metrics over time</p>
@@ -127,7 +161,7 @@ export default function Vitals() {
 
       {/* Latest Reading Cards */}
       {latest && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="no-print grid grid-cols-2 md:grid-cols-4 gap-3">
           {latest.bloodPressureSystolic && latest.bloodPressureDiastolic && (
             <Card className="gradient-primary text-white border-none">
               <CardContent className="p-3 text-center">
@@ -173,6 +207,7 @@ export default function Vitals() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="font-heading text-base font-semibold">History</CardTitle>
+          {vitals.length > 0 && <div className="pt-2 space-y-2"><HistoryActions document={historyDocument} /></div>}
         </CardHeader>
         <CardContent>
           {isLoading ? (
