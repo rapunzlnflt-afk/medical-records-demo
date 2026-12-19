@@ -209,13 +209,13 @@ export default function Vitals() {
               <p className="text-base text-muted-foreground">No vitals match these dates and readings.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto vitals-print-table">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs font-heading">Date</TableHead>
                     {shownReadings.map((r) => <TableHead key={r.key} className="text-xs font-heading">{r.header}</TableHead>)}
-                    <TableHead className="text-xs font-heading w-8"></TableHead>
+                    <TableHead className="text-xs font-heading w-8 no-print"></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -223,7 +223,7 @@ export default function Vitals() {
                     <TableRow key={v.id} data-testid={`vital-${v.id}`}>
                       <TableCell className="text-xs font-medium">{format(parseISO(v.date), "MMM d, yy")}{v.time && <span className="block font-normal text-muted-foreground whitespace-nowrap">{formatVitalTime(v.time)}</span>}</TableCell>
                       {shownReadings.map((r) => <TableCell key={r.key} className="text-xs">{r.cell(v)}</TableCell>)}
-                      <TableCell>
+                      <TableCell className="no-print">
                         <Button size="icon" variant="ghost" onClick={() => deleteMut.mutate(v.id!)}>
                           <Trash2 className="w-3 h-3 text-destructive" />
                         </Button>
