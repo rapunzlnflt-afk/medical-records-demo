@@ -15,6 +15,7 @@ import { HeartPulse, Plus, Trash2, Activity, Thermometer, Droplets, Wind } from 
 import type { Vital } from "@shared/schema";
 import { format, parseISO } from "date-fns";
 import { HistoryActions, HistoryPrintHeading } from "@/components/history-actions";
+import { VERSE_TEXT, VERSE_REF } from "@/components/verse-footer";
 import { localTodayKey } from "@/lib/history-actions";
 import { formatVitalTime, VitalsHistoryFilter, applyVitalsFilter, buildVitalsHistoryDocument, selectedReadings, useVitalsFilter } from "@/components/vitals-history-filter";
 
@@ -120,9 +121,21 @@ export default function Vitals() {
   const shownReadings = selectedReadings(historyFilter);
   const historyDocument = buildVitalsHistoryDocument(filteredVitals, historyFilter, activePatient?.name || "Patient profile");
 
+  const renderVitalRow = (v: Vital) => (
+    <TableRow key={v.id} data-testid={`vital-${v.id}`}>
+      <TableCell className="text-xs font-medium">{format(parseISO(v.date), "MMM d, yy")}{v.time && <span className="block font-normal text-muted-foreground whitespace-nowrap">{formatVitalTime(v.time)}</span>}</TableCell>
+      {shownReadings.map((r) => <TableCell key={r.key} className="text-xs">{r.cell(v)}</TableCell>)}
+      <TableCell className="no-print">
+        <Button size="icon" variant="ghost" onClick={() => deleteMut.mutate(v.id!)}>
+          <Trash2 className="w-3 h-3 text-destructive" />
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-6xl">
-      <HistoryPrintHeading document={historyDocument} />
+      <HistoryPrintHeading document={historyDocument} showAppName />
       <div className="no-print flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="font-heading text-xl font-bold">Vitals</h1>
@@ -219,17 +232,18 @@ export default function Vitals() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredVitals.map((v) => (
-                    <TableRow key={v.id} data-testid={`vital-${v.id}`}>
-                      <TableCell className="text-xs font-medium">{format(parseISO(v.date), "MMM d, yy")}{v.time && <span className="block font-normal text-muted-foreground whitespace-nowrap">{formatVitalTime(v.time)}</span>}</TableCell>
-                      {shownReadings.map((r) => <TableCell key={r.key} className="text-xs">{r.cell(v)}</TableCell>)}
-                      <TableCell className="no-print">
-                        <Button size="icon" variant="ghost" onClick={() => deleteMut.mutate(v.id!)}>
-                          <Trash2 className="w-3 h-3 text-destructive" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {filteredVitals.slice(0, -1).map(renderVitalRow)}
+                </TableBody>
+                {/* Last reading and the print-only verse share a section, so a long
+                    printout never ends with a page holding only the verse. */}
+                <TableBody className="vitals-print-tail">
+                  {filteredVitals.slice(-1).map(renderVitalRow)}
+                  <TableRow className="vitals-print-verse border-0" aria-hidden="true">
+                    <TableCell colSpan={shownReadings.length + 2} className="pt-6 text-center text-[13px] leading-relaxed text-muted-foreground">
+                      {VERSE_TEXT}
+                      <span className="mt-1 block text-[11px] font-semibold tracking-wide">{VERSE_REF}</span>
+                    </TableCell>
+                  </TableRow>
                 </TableBody>
               </Table>
             </div>
